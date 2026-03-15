@@ -1,0 +1,20 @@
+﻿=== RUN   TestSimpleRename_SingleFile
+--- PASS: TestSimpleRename_SingleFile (0.46s)
+=== RUN   TestSimpleRename_WholeDirectory
+--- PASS: TestSimpleRename_WholeDirectory (0.05s)
+=== RUN   TestDryRun_NoChanges
+--- PASS: TestDryRun_NoChanges (0.03s)
+=== RUN   TestConflictDetection
+--- PASS: TestConflictDetection (0.05s)
+=== RUN   TestWholeWord_NoPartialMatch
+--- PASS: TestWholeWord_NoPartialMatch (0.05s)
+=== RUN   TestCaseInsensitive
+--- PASS: TestCaseInsensitive (0.04s)
+=== RUN   TestBackupAndUndo
+--- PASS: TestBackupAndUndo (0.06s)
+=== RUN   TestListHistory
+--- PASS: TestListHistory (0.06s)
+=== RUN   TestNoMatchesFound
+--- PASS: TestNoMatchesFound (0.03s)
+PASS
+ok  	github.com/BlackBuck/revar/tests	(cached)
