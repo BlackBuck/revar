@@ -245,3 +245,60 @@ func TestNoMatchesFound(t *testing.T) {
 		t.Errorf("expected 'No matches found', got:\n%s", out)
 	}
 }
+
+// ── Regression: issue #1 – trailing newline / CRLF preservation ─────────────
+
+func TestTrailingNewline_Preserved(t *testing.T) {
+	dir := t.TempDir()
+	// File ends WITH a newline — it must still end with a newline after rename.
+	content := "var user_id = 1\nfunc get() {}\n"
+	testFile := filepath.Join(dir, "trail.go")
+	os.WriteFile(testFile, []byte(content), 0644)
+
+	mustRun(t, dir, "user_id", "userId", "--path", testFile, "--force", "--no-backup")
+
+	data, _ := os.ReadFile(testFile)
+	if len(data) == 0 || data[len(data)-1] != '\n' {
+		t.Errorf("trailing newline was lost; file bytes: %q", string(data))
+	}
+	if !strings.Contains(string(data), "userId") {
+		t.Error("expected 'userId' in file after rename")
+	}
+}
+
+func TestNoTrailingNewline_NotAdded(t *testing.T) {
+	dir := t.TempDir()
+	// File does NOT end with a newline — none should be added after rename.
+	content := "var user_id = 1"
+	testFile := filepath.Join(dir, "notrail.go")
+	os.WriteFile(testFile, []byte(content), 0644)
+
+	mustRun(t, dir, "user_id", "userId", "--path", testFile, "--force", "--no-backup")
+
+	data, _ := os.ReadFile(testFile)
+	if len(data) > 0 && data[len(data)-1] == '\n' {
+		t.Errorf("trailing newline was wrongly added; file bytes: %q", string(data))
+	}
+	if !strings.Contains(string(data), "userId") {
+		t.Error("expected 'userId' in file after rename")
+	}
+}
+
+func TestCRLF_Preserved(t *testing.T) {
+	dir := t.TempDir()
+	// File uses Windows CRLF line endings — they must survive the rename.
+	content := "var user_id = 1\r\nfunc get() {}\r\n"
+	testFile := filepath.Join(dir, "crlf.go")
+	os.WriteFile(testFile, []byte(content), 0644)
+
+	mustRun(t, dir, "user_id", "userId", "--path", testFile, "--force", "--no-backup")
+
+	data, _ := os.ReadFile(testFile)
+	result := string(data)
+	if !strings.Contains(result, "\r\n") {
+		t.Errorf("CRLF line endings were lost; file bytes: %q", result)
+	}
+	if !strings.Contains(result, "userId") {
+		t.Error("expected 'userId' in file after rename")
+	}
+}

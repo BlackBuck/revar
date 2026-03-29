@@ -1,11 +1,12 @@
 package replacer
 
 import (
-	"bufio"
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // Result holds the outcome of replacing in a single file.
@@ -14,44 +15,54 @@ type Result struct {
 	Replacements int
 }
 
-// ReplaceInFile applies the regex substitution to a single file atomically.
-// Returns the number of replacements made.
+// ReplaceInFile applies the regex substitution to a single file atomically,
+// preserving the original line-ending style (LF or CRLF) and whether the
+// file ends with a trailing newline.
 func ReplaceInFile(path string, re *regexp.Regexp, newName string) (int, error) {
-	f, err := os.Open(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return 0, err
 	}
 
-	info, err := f.Stat()
+	info, err := os.Stat(path)
 	if err != nil {
-		f.Close()
 		return 0, err
 	}
 	perm := info.Mode()
 
-	// Read and replace line by line
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
-	var lines []string
-	count := 0
-	for scanner.Scan() {
-		line := scanner.Text()
-		replaced := re.ReplaceAllString(line, newName)
-		if replaced != line {
-			count += len(re.FindAllString(line, -1))
-		}
-		lines = append(lines, replaced)
-	}
-	f.Close()
-	if err := scanner.Err(); err != nil {
-		return 0, err
+	// Detect line-ending style and trailing newline before touching the content.
+	crlf := bytes.Contains(raw, []byte("\r\n"))
+	trailingNewline := len(raw) > 0 && raw[len(raw)-1] == '\n'
+
+	// Normalise to LF for processing, then restore at the end.
+	content := string(raw)
+	if crlf {
+		content = strings.ReplaceAll(content, "\r\n", "\n")
 	}
 
+	// Count matches before replacing.
+	count := len(re.FindAllString(content, -1))
 	if count == 0 {
 		return 0, nil
 	}
 
-	// Write atomically: write to temp then rename
+	modified := re.ReplaceAllString(content, newName)
+
+	// Strip the trailing newline that was added during normalisation (if the
+	// original file did not have one) or ensure it is present (if it did).
+	// After normalisation the trailing newline state matches the original for
+	// LF files; for CRLF files we also need to strip the lone \n we just wrote.
+	modified = strings.TrimRight(modified, "\n")
+	if trailingNewline {
+		modified += "\n"
+	}
+
+	// Restore the original line-ending style.
+	if crlf {
+		modified = strings.ReplaceAll(modified, "\n", "\r\n")
+	}
+
+	// Write atomically: temp file → rename.
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".revar-tmp-*")
 	if err != nil {
@@ -59,22 +70,7 @@ func ReplaceInFile(path string, re *regexp.Regexp, newName string) (int, error) 
 	}
 	tmpName := tmp.Name()
 
-	w := bufio.NewWriter(tmp)
-	for i, line := range lines {
-		if i > 0 {
-			if _, err := w.WriteString("\n"); err != nil {
-				tmp.Close()
-				os.Remove(tmpName)
-				return 0, err
-			}
-		}
-		if _, err := w.WriteString(line); err != nil {
-			tmp.Close()
-			os.Remove(tmpName)
-			return 0, err
-		}
-	}
-	if err := w.Flush(); err != nil {
+	if _, err := tmp.WriteString(modified); err != nil {
 		tmp.Close()
 		os.Remove(tmpName)
 		return 0, err
@@ -84,13 +80,11 @@ func ReplaceInFile(path string, re *regexp.Regexp, newName string) (int, error) 
 		return 0, err
 	}
 
-	// Set original permissions on temp file
 	if err := os.Chmod(tmpName, perm); err != nil {
 		os.Remove(tmpName)
 		return 0, err
 	}
 
-	// Atomic rename
 	if err := os.Rename(tmpName, path); err != nil {
 		os.Remove(tmpName)
 		return 0, fmt.Errorf("renaming temp file to %s: %w", path, err)

@@ -1,0 +1,5 @@
+test_out*
+revar_test_bin*
+*.exe
+*.test
+*.backlog.md
